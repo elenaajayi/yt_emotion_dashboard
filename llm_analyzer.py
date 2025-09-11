@@ -1,5 +1,4 @@
 import os
-import openai
 import google.generativeai as genai
 import json
 import logging
@@ -8,50 +7,29 @@ from dotenv import load_dotenv
 
 load_dotenv()
 # --- API Key Configuration ---
-openai.api_key = os.getenv("OPENAI_API_KEY")
 genai.configure(api_key=os.getenv("GEMINI_API_KEY")) # type: ignore
 
-# This is the prompt your team developed. We can version this in the future.
-SYSTEM_PROMPT_V1 = """
-You are a media analyst AI tasked with scoring a news story transcript across 5 dimensions of peacefulness.
-
-**Instructions:**
-Analyze the provided transcript and for each of the 5 dimensions below, provide a score from -5 (low peace) to +5 (high peace) and a brief, one-sentence rationale for your score.
+# Enhanced prompt for peace analysis research
+ENHANCED_PEACE_PROMPT = """
+You are a media analyst AI specialized in assessing peace and conflict dynamics in digital content. Analyze the provided transcript across 5 dimensions of peaceful discourse, providing scores from -5 (actively harmful to peaceful discourse) to +5 (actively promotes peaceful discourse) with detailed rationale.
 
 **Dimensions:**
-1.  **Nuance:** Does the text present multiple perspectives and context (+5), or is it overly simplistic and one-sided (-5)?
-2.  **Creativity vs. Order:** Does the text emphasize human-centered stories and innovation (+5), or control, authority, and systems (-5)?
-3.  **Safety vs. Threat:** Is the text framed around stability and resilience (+5), or crisis, danger, and threat (-5)?
-4.  **Compassion vs. Contempt:** Is the language inclusive and respectful of outgroups (+5), or dehumanizing and divisive (-5)?
-5.  **Reporting vs. Opinion:** Is the text highly fact-based and objective (+5), or highly subjective and persuasive (-5)?
+1. **Contextual Nuance**: Presents multiple stakeholder perspectives appropriately (+5) vs. creates misleading framings or false dichotomies (-5)
+2. **Emotional Authenticity**: Transparent, genuine expression serving communication (+5) vs. engineered outrage/manipulation for engagement (-5)  
+3. **Bridge-Building**: Humanizes groups, invites dialogue, builds coalitions (+5) vs. dehumanizes, creates enemy categories, escalates conflicts (-5)
+4. **Information Quality**: Evidence-based with transparent sources and uncertainty acknowledgment (+5) vs. spreads misinformation or obscures evidence (-5)
+5. **Constructive Engagement**: Empowers action, focuses on solutions, promotes agency (+5) vs. promotes helplessness or passive consumption (-5)
 
-**Output Format:**
-Respond ONLY with a valid JSON object. Do not include any other text or explanations outside of the JSON. The JSON object must follow this structure:
-
+Respond ONLY with valid JSON:
 {
-  "nuance": { "score": <integer>, "rationale": "<string>" },
-  "creativity_vs_order": { "score": <integer>, "rationale": "<string>" },
-  "safety_vs_threat": { "score": <integer>, "rationale": "<string>" },
-  "compassion_vs_contempt": { "score": <integer>, "rationale": "<string>" },
-  "reporting_vs_opinion": { "score": <integer>, "rationale": "<string>" }
+  "contextual_nuance": {"score": <integer>, "rationale": "<explanation>"},
+  "emotional_authenticity": {"score": <integer>, "rationale": "<explanation>"},
+  "bridge_building": {"score": <integer>, "rationale": "<explanation>"},
+  "information_quality": {"score": <integer>, "rationale": "<explanation>"},
+  "constructive_engagement": {"score": <integer>, "rationale": "<explanation>"},
+  "overall_peace_score": <average of 5 scores>
 }
 """
-
-def analyze_with_openai(transcript: str) -> Dict[str, Any]:
-    """Sends the transcript to the OpenAI API."""
-    if not openai.api_key:
-        raise ValueError("OPENAI_API_KEY not set.")
-    
-    user_prompt = f"**Transcript to Analyze:**\n```\n{transcript}\n```"
-    completion = openai.chat.completions.create(
-        model="gpt-4o",
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT_V1},
-            {"role": "user", "content": user_prompt}
-        ],
-        response_format={"type": "json_object"}
-    )
-    return json.loads(completion.choices[0].message.content)
 
 def analyze_with_gemini(transcript: str) -> Dict[str, Any]:
     """Sends the transcript to the Google Gemini API."""
@@ -59,7 +37,7 @@ def analyze_with_gemini(transcript: str) -> Dict[str, Any]:
         raise ValueError("GEMINI_API_KEY not set.")
     
     model = genai.GenerativeModel('gemini-1.5-flash')
-    full_prompt = f"{SYSTEM_PROMPT_V1}\n\n**Transcript to Analyze:**\n```\n{transcript}\n```"
+    full_prompt = f"{ENHANCED_PEACE_PROMPT}\n\n**Transcript to Analyze:**\n```\n{transcript}\n```"
     
     # Gemini requires the response_mime_type for JSON output
     response = model.generate_content(
@@ -76,12 +54,10 @@ def analyze_transcript_with_llm(transcript: str, model_name: str) -> Dict[str, A
     """
     logging.info(f"Sending transcript to {model_name.upper()} API for analysis...")
     try:
-        if model_name == "openai":
-            result = analyze_with_openai(transcript)
-        elif model_name == "gemini":
+        if model_name == "gemini":
             result = analyze_with_gemini(transcript)
         else:
-            raise ValueError(f"Unknown model_name: {model_name}. Use 'openai' or 'gemini'.")
+            raise ValueError(f"Unknown model_name: {model_name}. Use 'gemini'.")
         
         logging.info(f"Successfully received and parsed analysis from {model_name.upper()}.")
         return result
