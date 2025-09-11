@@ -60,7 +60,7 @@ document.addEventListener('DOMContentLoaded', function() {
         originalTranscript = transcript;
 
         try {
-            const url = `http://18.222.120.158:8080/run_models`;
+            const url = `http://localhost:8080/run_models`;
             const response = await fetch(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
