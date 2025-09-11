@@ -60,7 +60,7 @@ document.addEventListener('DOMContentLoaded', function() {
         originalTranscript = transcript;
 
         try {
-            const url = `http://18.222.120.158:8080/run_models`;
+            const url = `http://localhost:8080/run_models`;
             const response = await fetch(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -144,7 +144,7 @@ document.addEventListener('DOMContentLoaded', function() {
         submitFeedbackBtn.disabled = true;
         submitFeedbackBtn.textContent = 'Submitting...';
         try {
-            const response = await fetch('http://18.222.120.158:8080/feedback', {
+            const response = await fetch('http://localhost:8080/feedback', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
