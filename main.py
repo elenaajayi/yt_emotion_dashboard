@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from transformers import pipeline
 from typing import Dict
+from llm_analyzer import analyze_transcript_with_llm
 
 # --- Basic Setup ---
 logging.basicConfig(level=logging.INFO)
@@ -32,7 +33,6 @@ class FeedbackPayload(BaseModel):
     user_comment: str
 
 # --- ML Model Loading ---
-# This is a global variable that will hold the loaded model.
 classifier = None
 
 @app.on_event("startup")
@@ -49,56 +49,71 @@ async def startup_event():
         logging.info("RoBERTa model loaded successfully.")
     except Exception as e:
         logging.error(f"Failed to load model during startup: {e}", exc_info=True)
-        # The app will continue to run, but endpoints will fail until the model is loaded.
         classifier = None
 
 # --- API Endpoints ---
 @app.post("/run_models")
 async def run_models(request: TranscriptRequest):
-    if not classifier:
-        raise HTTPException(status_code=503, detail="Model is not available or failed to load.")
     if not request.transcript:
         raise HTTPException(status_code=400, detail="Transcript cannot be empty.")
 
     try:
         cleaned_transcript = request.transcript.strip().replace("\n", " ")
-        print(f"TRANSCRIPT RECEIVED: {cleaned_transcript[:200]}...")
-        model_outputs = classifier(cleaned_transcript)
+        print(f"TRANSCRIPT RECEIVED: {cleaned_transcript}")
         
-        all_emotions = {item['label']: round(item['score'] * 100, 2) for item in model_outputs[0]}
-        
-        respect_emotions = ["admiration", "approval", "gratitude", "love", "optimism", "caring", "pride", "joy", "excitement", "relief"]
-        contempt_emotions = ["anger", "annoyance", "disappointment", "disapproval", "disgust", "fear", "grief", "nervousness", "remorse", "sadness"]
+        # Try enhanced LLM analysis first, fallback to RoBERTa if needed
+        try:
+            logging.info("Using enhanced LLM analysis...")
+            analysis_result = analyze_transcript_with_llm(cleaned_transcript, "gemini")
+            return analysis_result
+        except Exception as llm_error:
+            logging.warning(f"LLM analysis failed: {llm_error}. Falling back to RoBERTa...")
+            
+            # Fallback to RoBERTa
+            if not classifier:
+                raise HTTPException(status_code=503, detail="Both LLM and RoBERTa models unavailable.")
+            
+            model_outputs = classifier(cleaned_transcript)
+            all_emotions = {item['label']: round(item['score'] * 100, 2) for item in model_outputs[0]}
+            
+            respect_emotions = ["admiration", "approval", "gratitude", "love", "optimism", "caring", "pride", "joy", "excitement", "relief"]
+            contempt_emotions = ["anger", "annoyance", "disappointment", "disapproval", "disgust", "fear", "grief", "nervousness", "remorse", "sadness"]
 
-        respect_total = sum(all_emotions.get(e, 0) for e in respect_emotions)
-        contempt_total = sum(all_emotions.get(e, 0) for e in contempt_emotions)
-        
-        final_output = {
-            "respect_total": round(respect_total, 2),
-            "contempt_total": round(contempt_total, 2),
-            "all_emotions": all_emotions
-        }
-        
-        return final_output
+            respect_total = sum(all_emotions.get(e, 0) for e in respect_emotions)
+            contempt_total = sum(all_emotions.get(e, 0) for e in contempt_emotions)
+            
+            return {
+                "model_type": "roberta_fallback",
+                "respect_total": round(respect_total, 2),
+                "contempt_total": round(contempt_total, 2),
+                "all_emotions": all_emotions
+            }
+            
     except Exception as e:
-        logging.error(f"Error during model inference: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="An error occurred during model processing.")
+        logging.error(f"Error during analysis: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="An error occurred during analysis.")
 
 @app.post("/feedback")
 async def receive_feedback(payload: FeedbackPayload):
     feedback_file = 'feedback_log.xlsx'
     try:
-        # Flatten the model_output data for clean columns
-        respect_score = payload.model_output.get('respect_total', 0)
-        contempt_score = payload.model_output.get('contempt_total', 0)
+        # Handle both LLM and RoBERTa output formats
+        if 'overall_peace_score' in payload.model_output:
+            # LLM format
+            score = payload.model_output.get('overall_peace_score', 0)
+            score_type = 'peace_score'
+        else:
+            # RoBERTa format
+            score = payload.model_output.get('respect_total', 0) - payload.model_output.get('contempt_total', 0)
+            score_type = 'respect_contempt_diff'
 
         feedback_data = {
             'timestamp': pd.Timestamp.now(),
             'user_rating': 'up' if payload.user_rating == 1 else 'down',
             'user_emotion': payload.user_emotion,
             'user_comment': payload.user_comment,
-            'respect_score': respect_score,
-            'contempt_score': contempt_score,
+            'score': score,
+            'score_type': score_type,
             'transcript': payload.transcript
         }
         
@@ -116,4 +131,3 @@ async def receive_feedback(payload: FeedbackPayload):
     except Exception as e:
         logging.error(f"Failed to process feedback: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Failed to save feedback.")
-
