@@ -53,8 +53,8 @@ async def startup_event():
         classifier = None
 
 # --- API Endpoints ---
-@app.post("/run_roberta_model")
-async def run_roberta_model(request: TranscriptRequest):
+@app.post("/run_models")
+async def run_models(request: TranscriptRequest):
     if not classifier:
         raise HTTPException(status_code=503, detail="Model is not available or failed to load.")
     if not request.transcript:
@@ -62,6 +62,7 @@ async def run_roberta_model(request: TranscriptRequest):
 
     try:
         cleaned_transcript = request.transcript.strip().replace("\n", " ")
+        print(f"TRANSCRIPT RECEIVED: {cleaned_transcript}")
         model_outputs = classifier(cleaned_transcript)
         
         all_emotions = {item['label']: round(item['score'] * 100, 2) for item in model_outputs[0]}
